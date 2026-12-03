@@ -1,0 +1,6 @@
+{
+  "name": "Trivia Engine 2.0",
+  "description": "Six-stage research, verification, question development, styling, and quality-control trivia pipeline with persistent fact-usage ledger.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
