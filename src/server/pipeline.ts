@@ -99,6 +99,16 @@ async function executeSingleStageInternal(
 ): Promise<void> {
   run.current_stage = stage;
   run.stage_status[stage] = 'running';
+  const startedAt = Date.now();
+  run.stage_activity ??= {};
+  run.stage_activity[stage] ??= {
+    elapsed_ms: 0,
+    searches_executed: 0,
+    pages_fetched: 0,
+    cache_hits: 0,
+    model_calls: 0,
+    providers_used: [],
+  };
   await persistAndEmit(run);
 
   try {
@@ -117,8 +127,10 @@ async function executeSingleStageInternal(
     }
 
     run.stage_status[stage] = 'completed';
+    run.stage_activity[stage]!.elapsed_ms += Date.now() - startedAt;
     await persistAndEmit(run);
   } catch (err) {
+    run.stage_activity[stage]!.elapsed_ms += Date.now() - startedAt;
     run.stage_status[stage] = 'failed';
     run.status = signal.aborted ? 'cancelled' : 'failed';
     run.completed_at = new Date().toISOString();

@@ -46,6 +46,7 @@ describe('OpenRouter Guard, SQLite Ledger, Prompts & Part 9 Export Schema', () =
 
   it('commits approved Stage 6 question + fact ledger atomically and blocks duplicates', async () => {
     const store = new EngineStore(engineDbPath);
+    await store.saveSettings({ storage_backend: 'sqlite' });
 
     const candidate = {
       question: {

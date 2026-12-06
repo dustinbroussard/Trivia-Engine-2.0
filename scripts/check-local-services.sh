@@ -13,15 +13,17 @@ fi
 
 echo "=== Trivia Engine 2.0 Local Service Check ==="
 
-# 1. Node version check (Node 22+ required for node:sqlite)
+# 1. Node version check (Node 22.18+ required for native TypeScript execution)
 if ! command -v node >/dev/null 2>&1; then
   echo "[ERROR] Node.js is not installed. Install Node 22+ (e.g. via nvm or nodesource)."
   exit 1
 fi
 NODE_MAJOR="$(node -p "process.versions.node.split('.')[0]")"
+NODE_MINOR="$(node -p "process.versions.node.split('.')[1]")"
 echo "[INFO] Node.js version: $(node -v)"
-if (( NODE_MAJOR < 22 )); then
-  echo "[WARN] Node 22+ is required for built-in node:sqlite."
+if (( NODE_MAJOR < 22 || (NODE_MAJOR == 22 && NODE_MINOR < 18) )); then
+  echo "[ERROR] Node.js 22.18+ is required for native TypeScript execution and node:sqlite."
+  exit 1
 fi
 
 # 2. Check OpenRouter key
@@ -32,7 +34,7 @@ else
 fi
 
 # 3. Check local free-search-mcp endpoint
-FREE_URL="${FREE_SEARCH_MCP_URL:-http://127.0.0.1:3456/mcp}"
+FREE_URL="${FREE_SEARCH_MCP_URL:-http://127.0.0.1:8000/mcp}"
 if curl -sS --max-time 3 -o /dev/null "$FREE_URL" 2>/dev/null; then
   echo "[OK] free-search-mcp reachable at $FREE_URL"
 else
@@ -40,7 +42,7 @@ else
 fi
 
 # 4. Check local searxng-mcp endpoint
-SEARX_URL="${SEARXNG_MCP_URL:-http://127.0.0.1:8081/mcp}"
+SEARX_URL="${SEARXNG_MCP_URL:-http://127.0.0.1:8889/mcp}"
 if curl -sS --max-time 3 -o /dev/null "$SEARX_URL" 2>/dev/null; then
   echo "[OK] searxng-mcp reachable at $SEARX_URL"
 else

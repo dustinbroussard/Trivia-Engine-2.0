@@ -150,6 +150,7 @@ export function ModelSelector({
               <input
                 ref={searchInputRef}
                 type="text"
+                aria-label="Search OpenRouter models"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search OpenRouter models..."

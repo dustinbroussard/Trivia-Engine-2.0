@@ -266,6 +266,7 @@ export function SearchProvidersView() {
         <form onSubmit={handleTestSearch} className="flex flex-col sm:flex-row gap-3">
           <input
             type="text"
+            aria-label="Search query to test providers"
             value={testQuery}
             onChange={(e) => setTestQuery(e.target.value)}
             placeholder="Enter factual search query..."

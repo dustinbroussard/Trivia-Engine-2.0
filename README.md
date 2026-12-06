@@ -19,7 +19,7 @@ Automated six-stage trivia research, verification, question development, styling
 
 ## Quick Start (Linux / Pop!_OS)
 
-Requirements: **Node.js 22+** (built-in `node:sqlite`).
+Requirements: **Node.js 22.18+** (built-in TypeScript type stripping and `node:sqlite`).
 
 ```bash
 cp .env.example .env

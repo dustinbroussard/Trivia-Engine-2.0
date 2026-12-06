@@ -335,6 +335,25 @@ export interface RunProviderActivity {
   model_calls: number;
 }
 
+export interface StageRunActivity {
+  elapsed_ms: number;
+  searches_executed: number;
+  pages_fetched: number;
+  cache_hits: number;
+  model_calls: number;
+  providers_used: SearchProviderId[];
+}
+
+export interface StageModelTelemetry {
+  models: string[];
+  requests: number;
+  total_latency_ms: number;
+  average_latency_ms: number;
+  errors: number;
+  retries: number;
+  interaction_methods: Array<ModelRequestRecord['interaction_method']>;
+}
+
 export interface PipelineRun {
   run_id: string;
   created_at: string;
@@ -345,6 +364,7 @@ export interface PipelineRun {
   config: PipelineRunConfig;
   prompt_versions: Record<StageNumber, { version: number; hash: string }>;
   provider_activity: RunProviderActivity;
+  stage_activity?: Partial<Record<StageNumber, StageRunActivity>>;
   current_stage: StageNumber;
   stage_status: Record<StageNumber, StageState>;
   stage_outputs: {
@@ -464,6 +484,7 @@ export interface DashboardOverview {
   storage: ActiveStorageInfo;
   cacheStats: SearchCacheStats;
   providers: ProviderDashboardItem[];
+  stageModelTelemetry: Partial<Record<StageNumber, StageModelTelemetry>>;
   settings: EngineSettings;
   secretsConfigured: {
     openrouterApiKey: boolean;
