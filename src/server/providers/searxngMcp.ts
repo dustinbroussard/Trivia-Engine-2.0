@@ -115,9 +115,8 @@ export class SearxngMcpProvider implements SearchProvider {
 
   public getSetupInstructions(): string[] {
     return [
-      'Start SearXNG (port 8888) and the SearXNG MCP HTTP service (port 8889) locally via Docker Compose v2 + Node.js 22+.',
-      'Reference repository: https://github.com/shoutsid/searxng-mcp',
-      'Set APP_RUNTIME_MODE=local and SEARXNG_MCP_URL to the exact Streamable HTTP MCP URL exposed by your local SearXNG MCP setup.',
+      'Clone https://github.com/shoutsid/searxng-mcp, then run ./start.sh --http from that checkout (SearXNG :8888 and MCP :8889).',
+      'Set APP_RUNTIME_MODE=local and SEARXNG_MCP_URL=http://127.0.0.1:8889/mcp in .env.',
       'Note: SearXNG aggregates public engines that may overlap with free-search-mcp; duplicate URLs are deduplicated automatically.',
     ];
   }

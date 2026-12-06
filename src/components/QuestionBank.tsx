@@ -174,6 +174,7 @@ export function QuestionBank({
               <Search className="w-4 h-4 text-text-muted absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
+                aria-label="Search questions"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search questions, explanations, tags..."
@@ -387,10 +388,15 @@ export function QuestionBank({
       {/* Provenance Modal */}
       {selectedQuestion && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <div className="w-full max-w-2xl max-h-[88vh] overflow-y-auto rounded-2xl border border-border bg-bg-secondary p-6 space-y-5 elevation-modal">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="question-provenance-title"
+            className="w-full max-w-2xl max-h-[88vh] overflow-y-auto rounded-2xl border border-border bg-bg-secondary p-6 space-y-5 elevation-modal"
+          >
             <div className="flex items-start justify-between gap-4">
               <div>
-                <h3 className="text-base font-semibold text-text-primary">
+                <h3 id="question-provenance-title" className="text-base font-semibold text-text-primary">
                   Question Provenance & Canonical Record
                 </h3>
                 <p className="text-xs font-mono text-text-muted mt-0.5">

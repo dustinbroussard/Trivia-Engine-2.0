@@ -129,6 +129,7 @@ export function PromptManagerView() {
 
             <input
               type="text"
+              aria-label="Prompt version change note"
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder="Optional change note for version history..."
@@ -136,6 +137,7 @@ export function PromptManagerView() {
             />
 
             <textarea
+              aria-label="Prompt content"
               value={draftContent}
               onChange={(e) => setDraftContent(e.target.value)}
               rows={20}

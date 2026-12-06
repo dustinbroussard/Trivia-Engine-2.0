@@ -76,6 +76,7 @@ export function FactLedger({ onGoToPipeline }: FactLedgerProps) {
         <form onSubmit={handleCheckDuplicate} className="flex flex-col sm:flex-row gap-3">
           <input
             type="text"
+            aria-label="Check a factual statement against the ledger"
             value={candidateFact}
             onChange={(e) => setCandidateFact(e.target.value)}
             placeholder="e.g., Nintendo was founded in Kyoto in 1889 as a hanafuda playing card maker."
@@ -155,6 +156,7 @@ export function FactLedger({ onGoToPipeline }: FactLedgerProps) {
             <Search className="w-4 h-4 text-text-muted absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
+              aria-label="Search ledger entries"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search normalized facts, entities, or question IDs..."

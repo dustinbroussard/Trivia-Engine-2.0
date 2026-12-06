@@ -43,6 +43,7 @@ import {
 } from './src/server/storage/index.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
+const HOST = process.env.HOST?.trim() || '127.0.0.1';
 const IS_PROD = process.env.NODE_ENV === 'production';
 
 const VALID_PROVIDER_IDS: SearchProviderId[] = [
@@ -66,6 +67,31 @@ function parseStageParam(raw: string): StageNumber | null {
 
 async function bootstrap() {
   const app = express();
+  app.disable('x-powered-by');
+  app.use((_req: Request, res: Response, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    if (IS_PROD) {
+      res.setHeader(
+        'Content-Security-Policy',
+        [
+          "default-src 'self'",
+          "base-uri 'self'",
+          "object-src 'none'",
+          "frame-ancestors 'none'",
+          "form-action 'self'",
+          "script-src 'self'",
+          "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+          "font-src 'self' data: https://fonts.gstatic.com",
+          "img-src 'self' data: blob: https:",
+          "connect-src 'self'",
+        ].join('; '),
+      );
+    }
+    next();
+  });
   app.use(express.json({ limit: '10mb' }));
 
   // Sync runtime search settings on startup
@@ -971,8 +997,8 @@ async function bootstrap() {
 
   await initScheduler();
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Trivia Engine 2.0 server running on http://0.0.0.0:${PORT}`);
+  app.listen(PORT, HOST, () => {
+    console.log(`Trivia Engine 2.0 server running on http://${HOST}:${PORT}`);
   });
 }
 

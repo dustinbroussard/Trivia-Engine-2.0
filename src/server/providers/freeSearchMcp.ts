@@ -119,8 +119,8 @@ export class FreeSearchMcpProvider implements SearchProvider {
 
   public getSetupInstructions(): string[] {
     return [
-      'Install free-search-mcp on Linux (see https://github.com/sweetcornna/free-search-mcp).',
-      'Start the Streamable HTTP server bound to loopback: free-search-mcp --transport streamable-http --host 127.0.0.1 --port 8000',
+      'Install uv, then run free-search-mcp with: uvx free-search-mcp --transport streamable-http --host 127.0.0.1 --port 8000 (https://github.com/sweetcornna/free-search-mcp).',
+      'The default Streamable HTTP endpoint is http://127.0.0.1:8000/mcp.',
       'Set APP_RUNTIME_MODE=local and FREE_SEARCH_MCP_URL=http://127.0.0.1:8000/mcp in .env (verify the exact MCP path printed by your installed server).',
       'Note: The trivia model can invoke search and source reading tools only; arbitrary exec is blocked.',
     ];
