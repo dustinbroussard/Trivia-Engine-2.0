@@ -139,6 +139,33 @@ async function bootstrap() {
 
       const activeRun =
         runs.find((r) => r.status === 'running' || r.status === 'paused') ?? runs[0] ?? null;
+      const requests = activeRun ? engineStore.getModelRequests(200)
+        .filter((r) => r.run_id === activeRun.run_id)
+        .sort((a, b) => a.created_at.localeCompare(b.created_at)) : [];
+      const stageModelTelemetry: DashboardOverview['stageModelTelemetry'] = {};
+      for (const request of requests) {
+        if (!request.stage) continue;
+        const summary = stageModelTelemetry[request.stage] ?? {
+          models: [], requests: 0, total_latency_ms: 0, average_latency_ms: 0,
+          errors: 0, retries: 0, interaction_methods: [],
+        };
+        if (!summary.models.includes(request.model)) summary.models.push(request.model);
+        if (!summary.interaction_methods.includes(request.interaction_method)) {
+          summary.interaction_methods.push(request.interaction_method);
+        }
+        summary.requests += 1;
+        summary.total_latency_ms += request.latency_ms;
+        if (request.status !== 'success') {
+          summary.errors += 1;
+          if (requests.some((later) =>
+            later.created_at > request.created_at &&
+            later.stage === request.stage &&
+            later.model === request.model
+          )) summary.retries += 1;
+        }
+        summary.average_latency_ms = Math.round(summary.total_latency_ms / summary.requests);
+        stageModelTelemetry[request.stage] = summary;
+      }
 
       const payload: DashboardOverview = {
         categories: OFFICIAL_CATEGORIES,
@@ -153,6 +180,7 @@ async function bootstrap() {
         storage,
         cacheStats,
         providers,
+        stageModelTelemetry,
         settings,
         secretsConfigured: getRedactedSecretStatus(),
       };

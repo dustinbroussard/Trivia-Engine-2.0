@@ -62,8 +62,6 @@ export function deduplicateSearchResults(results: SearchResult[]): DeduplicatedS
     if (existingUrl) {
       if (!existingUrl.providers.includes(r.providerId)) {
         existingUrl.providers.push(r.providerId);
-        const groups = new Set(existingUrl.providers.map(getCorroborationGroup));
-        existingUrl.independentGroupCount = groups.size;
       }
       if (r.snippet.length > existingUrl.snippet.length) {
         existingUrl.snippet = r.snippet;
@@ -71,16 +69,13 @@ export function deduplicateSearchResults(results: SearchResult[]): DeduplicatedS
       continue;
     }
 
-    // Also check same-domain near-identical title deduplication
+    // Near-identical titles are treated as one source even across domains (syndication).
     const nearDuplicate = ordered.find(
-      (item) => item.domain === r.domain && titleSimilarity(item.title, r.title) >= 0.85,
+      (item) => titleSimilarity(item.title, r.title) >= 0.85,
     );
     if (nearDuplicate) {
       if (!nearDuplicate.providers.includes(r.providerId)) {
         nearDuplicate.providers.push(r.providerId);
-        nearDuplicate.independentGroupCount = new Set(
-          nearDuplicate.providers.map(getCorroborationGroup),
-        ).size;
       }
       continue;
     }

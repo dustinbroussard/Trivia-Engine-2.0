@@ -284,11 +284,22 @@ export function DashboardView({ overview, onNavigate }: DashboardViewProps) {
           </div>
           <div className="divide-y divide-border-light text-xs">
             {([1, 2, 3, 4, 5, 6] as const).map((s) => (
-              <div key={s} className="py-2.5 flex items-center justify-between gap-2">
-                <span className="text-text-muted shrink-0">Stage {s}</span>
-                <span className="font-mono text-text-primary truncate">
-                  {overview.settings.stage_models[s]}
-                </span>
+              <div key={s} className="py-2.5 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-text-muted shrink-0">Stage {s}</span>
+                  <span className="font-mono text-text-primary truncate">
+                    {overview.stageModelTelemetry[s]?.models.join(', ') || overview.settings.stage_models[s]}
+                  </span>
+                </div>
+                {activeRun && (
+                  <div className="text-[10px] text-text-muted leading-relaxed">
+                    {(() => {
+                      const activity = activeRun.stage_activity?.[s];
+                      const model = overview.stageModelTelemetry[s];
+                      return `${activity?.elapsed_ms ?? 0} ms total · ${model?.requests ?? activity?.model_calls ?? 0} model requests · ${model?.average_latency_ms ?? 0} ms avg · ${activity?.searches_executed ?? 0} searches · ${activity?.pages_fetched ?? 0} pages · ${activity?.cache_hits ?? 0} cache hits · ${model?.errors ?? 0} errors · ${model?.retries ?? 0} retries · ${(model?.interaction_methods ?? []).join(', ') || 'no requests'} · providers ${(activity?.providers_used ?? []).join(', ') || 'none'}`;
+                    })()}
+                  </div>
+                )}
               </div>
             ))}
           </div>

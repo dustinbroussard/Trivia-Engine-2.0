@@ -5,7 +5,6 @@ import {
   type DiscoveryCandidate,
   type DraftQuestion,
   type EditedQuestion,
-  type EvidenceItem,
   type FactLedgerEntry,
   type InternalRejectionRecord,
   type OfficialCategory,
@@ -16,7 +15,14 @@ import {
 import { runOpenRouterStage, type StageResearchMetrics } from './openrouter.ts';
 import { getPrompt } from './promptsManager.ts';
 import { searchProviderManager } from './providers/SearchProviderManager.ts';
-import { sanitizeHttpUrl, wrapUntrustedWebText } from './security.ts';
+import { canonicalizeUrl, sanitizeHttpUrl, wrapUntrustedWebText } from './security.ts';
+import {
+  cleanStage2Evidence,
+  finalRetrievalStatus,
+  hasIndependentRetrievedEvidence,
+  type RetrievedEvidenceMetadata,
+  stage6MatchesVerifiedContent,
+} from './verification.ts';
 import {
   type CommitCandidateInput,
   engineStore,
@@ -27,16 +33,35 @@ import {
   normalizePresentation,
 } from './storage/index.ts';
 
-function mergeMetrics(run: PipelineRun, m: StageResearchMetrics): void {
+function mergeMetrics(run: PipelineRun, stage: PipelineRun['current_stage'], m: StageResearchMetrics): void {
   run.provider_activity.searches_executed += m.searchesExecuted;
   run.provider_activity.pages_fetched += m.pagesFetched;
   run.provider_activity.cache_hits += m.cacheHits;
   run.provider_activity.model_calls += m.modelCalls;
+  const stageActivity = ensureStageActivity(run, stage);
+  stageActivity.searches_executed += m.searchesExecuted;
+  stageActivity.pages_fetched += m.pagesFetched;
+  stageActivity.cache_hits += m.cacheHits;
+  stageActivity.model_calls += m.modelCalls;
   for (const pid of m.providersUsed) {
     if (!run.provider_activity.providers_used.includes(pid)) {
       run.provider_activity.providers_used.push(pid);
     }
+    if (!stageActivity.providers_used.includes(pid)) stageActivity.providers_used.push(pid);
   }
+}
+
+function ensureStageActivity(run: PipelineRun, stage: PipelineRun['current_stage']) {
+  run.stage_activity ??= {};
+  run.stage_activity[stage] ??= {
+    elapsed_ms: 0,
+    searches_executed: 0,
+    pages_fetched: 0,
+    cache_hits: 0,
+    model_calls: 0,
+    providers_used: [],
+  };
+  return run.stage_activity[stage]!;
 }
 
 function summarizeLedgerForPrompt(ledger: FactLedgerEntry[], targetCategory: PlayCategory): string {
@@ -122,9 +147,14 @@ export async function runStage1Discovery(
     });
     run.provider_activity.searches_executed += 1;
     run.provider_activity.cache_hits += seeded.cacheHits;
+    ensureStageActivity(run, 1).searches_executed += 1;
+    ensureStageActivity(run, 1).cache_hits += seeded.cacheHits;
     for (const pid of seeded.providersUsed) {
       if (!run.provider_activity.providers_used.includes(pid)) {
         run.provider_activity.providers_used.push(pid);
+      }
+      if (!ensureStageActivity(run, 1).providers_used.includes(pid)) {
+        ensureStageActivity(run, 1).providers_used.push(pid);
       }
     }
     if (seeded.sources.length > 0) {
@@ -163,7 +193,7 @@ export async function runStage1Discovery(
     signal,
   });
 
-  mergeMetrics(run, result.metrics);
+  mergeMetrics(run, 1, result.metrics);
 
   const runToken = run.run_id.slice(-6).toUpperCase();
   const discoveries: DiscoveryCandidate[] = [];
@@ -315,6 +345,7 @@ export async function runStage2Verification(
       publisher?: string;
       status: string;
       content_hash: string;
+      domain: string;
       excerpt: string;
     }>;
     independent_search_sources: Array<{
@@ -336,6 +367,7 @@ export async function runStage2Verification(
       publisher?: string;
       status: string;
       content_hash: string;
+      domain: string;
       excerpt: string;
     }> = [];
 
@@ -343,12 +375,21 @@ export async function runStage2Verification(
       const page = await searchProviderManager.fetchPage(lead.url);
       run.provider_activity.pages_fetched += 1;
       if (page.cached) run.provider_activity.cache_hits += 1;
+      ensureStageActivity(run, 2).pages_fetched += 1;
+      if (page.cached) ensureStageActivity(run, 2).cache_hits += 1;
       fetchedPages.push({
         url: page.canonicalUrl || page.url,
         title: page.title,
         publisher: page.publisher,
         status: page.extractionStatus,
         content_hash: page.contentHash,
+        domain: (() => {
+          try {
+            return new URL(page.canonicalUrl || page.url).hostname.toLowerCase().replace(/^www\./, '');
+          } catch {
+            return '';
+          }
+        })(),
         excerpt: page.retrievedText.slice(0, 2600),
       });
     }
@@ -374,9 +415,14 @@ export async function runStage2Verification(
       });
       run.provider_activity.searches_executed += 1;
       run.provider_activity.cache_hits += searchRes.cacheHits;
+      ensureStageActivity(run, 2).searches_executed += 1;
+      ensureStageActivity(run, 2).cache_hits += searchRes.cacheHits;
       for (const pid of searchRes.providersUsed) {
         if (!run.provider_activity.providers_used.includes(pid)) {
           run.provider_activity.providers_used.push(pid);
+        }
+        if (!ensureStageActivity(run, 2).providers_used.includes(pid)) {
+          ensureStageActivity(run, 2).providers_used.push(pid);
         }
       }
       searchSources = searchRes.sources.slice(0, 4).map((s) => ({
@@ -424,14 +470,22 @@ export async function runStage2Verification(
     signal,
   });
 
-  mergeMetrics(run, result.metrics);
+  mergeMetrics(run, 2, result.metrics);
 
   const candById = new Map(candidates.map((c) => [c.discovery_id, c]));
-  const fetchedHashByUrl = new Map<string, { contentHash: string; status: string }>();
+  const retrievedByDiscovery = new Map<string, RetrievedEvidenceMetadata[]>();
   for (const pack of inspectionPacks) {
+    const retrievedMetadata: RetrievedEvidenceMetadata[] = [];
     for (const p of pack.fetched_pages) {
-      fetchedHashByUrl.set(p.url, { contentHash: p.content_hash, status: p.status });
+      retrievedMetadata.push({
+        canonicalUrl: canonicalizeUrl(p.url) ?? p.url,
+        contentHash: p.content_hash,
+        status: p.status,
+        domain: p.domain,
+        title: p.title,
+      });
     }
+    retrievedByDiscovery.set(pack.discovery_id, retrievedMetadata);
   }
 
   const accepted: AcceptedDiscovery[] = [];
@@ -452,30 +506,17 @@ export async function runStage2Verification(
       continue;
     }
 
-    const cleanEvidence: EvidenceItem[] = item.evidence
-      .map((ev) => {
-        const cleanUrl = sanitizeHttpUrl(ev.url);
-        if (!cleanUrl) return null;
-        const inspectedMeta = fetchedHashByUrl.get(cleanUrl);
-        return {
-          title: ev.title.trim(),
-          publisher: ev.publisher.trim(),
-          url: cleanUrl,
-          source_type: ev.source_type.trim(),
-          directly_inspected: Boolean(ev.directly_inspected && inspectedMeta?.status === 'retrieved') || ev.directly_inspected,
-          inspection_status: ev.inspection_status,
-          content_hash: inspectedMeta?.contentHash,
-          specific_support: ev.specific_support.trim(),
-        };
-      })
-      .filter((x): x is NonNullable<typeof x> => x !== null);
+    const cleanEvidence = cleanStage2Evidence(
+      item.evidence,
+      retrievedByDiscovery.get(item.discovery_id) ?? [],
+    );
 
-    if (cleanEvidence.length === 0) {
+    if (!hasIndependentRetrievedEvidence(cleanEvidence)) {
       run.internal_rejections.push({
         stage: 2,
         item_id: item.discovery_id,
         summary: orig.title,
-        reason: 'Discarded in Stage 2: no valid inspectable source URLs.',
+        reason: 'Discarded in Stage 2: fewer than two independently retrieved source documents.',
       });
       continue;
     }
@@ -585,7 +626,7 @@ export async function runStage3Drafting(
     signal,
   });
 
-  mergeMetrics(run, result.metrics);
+  mergeMetrics(run, 3, result.metrics);
 
   const acceptedMap = new Map(acceptedList.map((a) => [a.discovery_id, a]));
   const drafts: DraftQuestion[] = [];
@@ -714,7 +755,7 @@ export async function runStage4EditorialAudit(
       signal,
     });
 
-    mergeMetrics(run, res.metrics);
+    mergeMetrics(run, 4, res.metrics);
 
     const draftById = new Map(pendingDrafts.map((d) => [d.draft_id, d]));
     const nextRevisionRequests: Array<{
@@ -853,7 +894,7 @@ export async function runStage5Styling(
     signal,
   });
 
-  mergeMetrics(run, res.metrics);
+  mergeMetrics(run, 5, res.metrics);
 
   const editedByDraft = new Map(edited.map((e) => [e.draft_id, e]));
   const styled: StyledQuestion[] = [];
@@ -940,35 +981,53 @@ export async function runStage6FinalAudit(
   const promptRecord = getPrompt(6);
   const ledger = await engineStore.getLedger();
   const model = run.config.stage_models[6] || run.config.default_model;
+  const acceptedMap = new Map(
+    run.stage_outputs.accepted_discoveries.map((a) => [a.discovery_id, a]),
+  );
 
   // Freshly re-inspect supporting source URLs before Stage 6 final sign-off
   const freshEvidenceChecks: Array<{
     discovery_id: string;
-    fresh_pages: Array<{ url: string; status: string; title: string; excerpt: string }>;
+    fresh_pages: Array<{ url: string; status: string; title: string; excerpt: string; content_hash: string; domain: string }>;
   }> = [];
+  const freshMetadataByDiscovery = new Map<string, RetrievedEvidenceMetadata[]>();
 
   for (const sq of styled) {
     if (signal?.aborted) throw new Error('Pipeline run cancelled.');
-    const freshPages: Array<{ url: string; status: string; title: string; excerpt: string }> = [];
-    for (const refUrl of sq.source_refs.slice(0, 2)) {
+    const freshPages: Array<{ url: string; status: string; title: string; excerpt: string; content_hash: string; domain: string }> = [];
+    const freshMetadata: RetrievedEvidenceMetadata[] = [];
+    const acceptedEvidenceUrls = acceptedMap.get(sq.discovery_id)?.evidence.map((e) => e.url) ?? sq.source_refs;
+    for (const refUrl of acceptedEvidenceUrls.slice(0, 2)) {
       const page = await searchProviderManager.fetchPage(refUrl, { forceRefresh: true });
       run.provider_activity.pages_fetched += 1;
+      ensureStageActivity(run, 6).pages_fetched += 1;
+      const canonicalUrl = page.canonicalUrl || page.url;
+      const domain = (() => {
+        try { return new URL(canonicalUrl).hostname.toLowerCase().replace(/^www\./, ''); }
+        catch { return ''; }
+      })();
+      freshMetadata.push({
+        canonicalUrl: canonicalizeUrl(canonicalUrl) ?? canonicalUrl,
+        contentHash: page.contentHash,
+        status: finalRetrievalStatus(page.extractionStatus, page.cached),
+        domain,
+        title: page.title,
+      });
       freshPages.push({
-        url: page.canonicalUrl || page.url,
+        url: canonicalUrl,
         status: page.extractionStatus,
         title: page.title,
         excerpt: page.retrievedText.slice(0, 2200),
+        content_hash: page.contentHash,
+        domain,
       });
     }
+    freshMetadataByDiscovery.set(sq.discovery_id, freshMetadata);
     freshEvidenceChecks.push({
       discovery_id: sq.discovery_id,
       fresh_pages: freshPages,
     });
   }
-
-  const acceptedMap = new Map(
-    run.stage_outputs.accepted_discoveries.map((a) => [a.discovery_id, a]),
-  );
 
   const userPrompt = [
     `Perform the Stage 6 Final Verification, Comedy Audit, and Duplication Check on these ${styled.length} styled questions.`,
@@ -1003,7 +1062,7 @@ export async function runStage6FinalAudit(
     signal,
   });
 
-  mergeMetrics(run, res.metrics);
+  mergeMetrics(run, 6, res.metrics);
 
   const styledByDisc = new Map(styled.map((s) => [s.discovery_id, s]));
   const ledgerUpdateByDisc = new Map(
@@ -1020,8 +1079,29 @@ export async function runStage6FinalAudit(
     if (!srcStyled || !acc) continue;
 
     const ledgerUpdate = ledgerUpdateByDisc.get(aq.discovery_id);
-    const plainFact =
-      ledgerUpdate?.fact_statement.trim() || acc.approved_factual_statement;
+    const plainFact = acc.approved_factual_statement;
+    const freshEvidence = cleanStage2Evidence(
+      acc.evidence,
+      freshMetadataByDiscovery.get(aq.discovery_id) ?? [],
+    );
+    if (!hasIndependentRetrievedEvidence(freshEvidence)) {
+      run.internal_rejections.push({
+        stage: 6,
+        item_id: aq.discovery_id,
+        summary: aq.question,
+        reason: 'Rejected at Stage 6: fresh verification did not retrieve two independent supporting source documents.',
+      });
+      continue;
+    }
+    if (!stage6MatchesVerifiedContent(aq, srcStyled, plainFact, ledgerUpdate?.fact_statement)) {
+      run.internal_rejections.push({
+        stage: 6,
+        item_id: aq.discovery_id,
+        summary: aq.question,
+        reason: 'Rejected at Stage 6: factual content or fact-ledger proposition drifted from the verified Stage 5 content.',
+      });
+      continue;
+    }
     const normFact = normalizeFactText(plainFact);
 
     if (seenBatchFactNorms.has(normFact)) {
@@ -1036,37 +1116,37 @@ export async function runStage6FinalAudit(
     }
     seenBatchFactNorms.add(normFact);
 
-    const category = normalizeCategory(aq.category, srcStyled.category);
-    const difficulty = normalizeDifficulty(aq.difficulty);
+    const category = srcStyled.category;
+    const difficulty = srcStyled.difficulty;
     const cleanChoices: [string, string, string, string] = [
-      aq.choices[0].trim(),
-      aq.choices[1].trim(),
-      aq.choices[2].trim(),
-      aq.choices[3].trim(),
+      srcStyled.choices[0],
+      srcStyled.choices[1],
+      srcStyled.choices[2],
+      srcStyled.choices[3],
     ];
 
     commitInputs.push({
       question: {
         category,
-        subcategory: aq.subcategory.trim() || srcStyled.subcategory,
+        subcategory: srcStyled.subcategory,
         difficulty,
-        question: aq.question.trim(),
+        question: srcStyled.question,
         choices: cleanChoices,
-        correctIndex: aq.correctIndex,
-        explanation: aq.explanation.trim(),
-        tags: aq.tags.map((t) => t.toLowerCase().trim()).filter(Boolean).slice(0, 6),
+        correctIndex: srcStyled.correctIndex,
+        explanation: srcStyled.explanation,
+        tags: srcStyled.tags,
         status: 'verified',
         sourceType: 'Curated Verified Fact',
         presentation: normalizePresentation(
-          aq.presentation,
-          aq.question.trim(),
-          aq.explanation.trim(),
+          srcStyled.presentation,
+          srcStyled.question,
+          srcStyled.explanation,
         ),
       },
       ledgerEntry: {
         fact_statement: plainFact,
         category,
-        subcategory: aq.subcategory.trim() || srcStyled.subcategory,
+        subcategory: srcStyled.subcategory,
         subject_entities: ledgerUpdate?.subject_entities.map((e) => e.trim()).filter(Boolean) ?? [],
         discovery_id: aq.discovery_id,
         source_refs:

@@ -93,8 +93,8 @@ describe('Search Cache & Cross-Provider Deduplication', () => {
     const deduped = deduplicateSearchResults(results);
     assert.equal(deduped.length, 1);
     assert.deepEqual(deduped[0].providers, ['free-search-mcp', 'searxng-mcp', 'exa-mcp']);
-    // free-search-mcp and searxng-mcp share 'local-metasearch' group -> 2 independent groups total (local-metasearch + exa-mcp)
-    assert.equal(deduped[0].independentGroupCount, 2);
+    // Multiple providers reporting one canonical URL remain one underlying source.
+    assert.equal(deduped[0].independentGroupCount, 1);
   });
 
   it('enforces Tavily monthly budget cap and records cooldowns accurately', () => {
